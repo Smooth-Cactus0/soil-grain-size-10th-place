@@ -1,0 +1,34 @@
+# competition data and external datasets: never redistributed from this repo
+soil-grain-size-from-photos/
+external/
+EXT/
+ext/
+STAGE_DIR/
+stage/
+*.zip
+*.tar
+
+# model weights, predictions and training output
+RUNS/
+runs/
+*.pt
+*.pth
+*.ckpt
+*.npy
+
+# folder created by code/common.py on import
+outputs/
+
+# environments
+.venv*/
+venv/
+env/
+
+# python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# scratch
+_tmp*
+*.tmp

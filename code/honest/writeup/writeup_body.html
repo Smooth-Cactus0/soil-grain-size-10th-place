@@ -1,0 +1,209 @@
+<body>
+<main>
+
+<header class="hero">
+  <p class="eyebrow">Kaggle 2026 · Predicting Soil Grain Size Distributions from Images · solution write-up · team Alexy</p>
+  <h1>Reading a sieve curve <em>in pixels</em></h1>
+  <p class="lede">Our model looks at a photo of soil in a tray and answers one question: what share of this soil is finer than <i>d</i> pixels? The scale of the photo then turns pixels into millimetres. That change of units let 24 blurry training soils and 427 borrowed ones teach a model to read sharp phone photos of a kind it had never trained on.</p>
+  <div class="fields">
+    <div><span class="k">Final rank</span><span class="v">10 <small>of 1,071</small></span></div>
+    <div><span class="k">Private score</span><span class="v">9.56</span></div>
+    <div><span class="k">Input</span><span class="v">photos <small>only</small></span></div>
+    <div><span class="k">Training</span><span class="v">4 h <small>on one 10 GB GPU</small></span></div>
+  </div>
+  <!--FIG_HERO-->
+</header>
+
+<section>
+  <p class="sec">§ 1</p>
+  <h2>The task in one minute</h2>
+  <div class="prose">
+    <p><strong>A sieve curve says, for every grain size, what percentage of a soil is finer.</strong> A lab measures it by shaking the soil through a stack of sieves and weighing what each one holds back. The competition asks for 11 points of that curve, from 0.002 mm (clay) to 200 mm (cobbles), using nothing but photos of the soil spread in a tray.</p>
+    <p>The score is the area between the predicted curve and the lab curve on a log axis, as in the figure above. Lower is better.</p>
+    <p>There are 24 training soils (127 photos) and 10 test soils (35 photos). Three test soils feed the public leaderboard. The other seven decide the final ranking: six sands and one crushed stone.</p>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 2</p>
+  <h2>The trap: two magnifications</h2>
+  <div class="prose">
+    <p>Every photo comes with its scale in pixels per millimetre (px/mm). The training photos were shrunk to about 4.6 px/mm before release. The test photos are full-size iPhone shots at 13.9 and 19.5 px/mm.</p>
+    <p>At 4.6 px/mm a grain of medium sand, 0.3 mm across, covers about one pixel. It cannot be seen. At 19.5 px/mm the same grain covers six pixels and can be measured.</p>
+  </div>
+  <!--FIG_PHOTOS-->
+  <!--FIG_RULER-->
+  <div class="prose">
+    <p>So a model trained on the competition photos learns what trays look like at one magnification, and the test set asks about another. Trained that way, ours scored {{cv1}} on the public sand. A good score is below 10.</p>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 3</p>
+  <h2>The idea: measure in pixels, convert afterwards</h2>
+  <div class="prose">
+    <p>A sieve curve is defined in millimetres, but a network only sees pixels. Think of a map with the scale bar torn off: the drawing is the same whether a blob is a pebble or a boulder. Only the scale bar tells you which.</p>
+    <p>So the network's main output is a curve in pixel units: the share of mass finer than 16 sizes, from 0.18 to 1,000 pixels. Dividing those sizes by the photo's px/mm gives millimetres.</p>
+    <p><strong>This turns zoom into free training data.</strong> Shrink a photo to half size and its pixel curve slides half a step to the left. Every training crop gets a random zoom and a label shifted to match. A gravel photo zoomed out looks like a sand photo zoomed in, and is labelled like one. The network has to measure grains; it cannot get by on remembering trays.</p>
+  </div>
+  <!--FIG_PIXEL-->
+  <div class="prose">
+    <p class="note"><b>Limit</b>A single view only measures sizes between about 4 and 40 pixels. Smaller grains blur into texture and larger ones do not fit in the crop. No view covers a whole curve, so the views have to be merged. Section 5 covers how.</p>
+    <h3>The model</h3>
+    <ul>
+      <li><strong>Backbone:</strong> ConvNeXt with ImageNet weights from <code>timm</code>, on 256 px crops. Two runs use the tiny size and one the small size; each run is six fold models, 18 in all.</li>
+      <li><strong>Head A, in pixels:</strong> a softmax over 17 size bins, summed up into a curve. The curve can only rise, by construction.</li>
+      <li><strong>Head B, in millimetres:</strong> the 11 competition points, given the px/mm as an extra input. It is used only for sizes below half a pixel, which no view can see.</li>
+      <li><strong>Loss:</strong> the mean absolute gap between predicted and lab curve, which is the competition score itself. Sizes the lab did not measure are left out of the loss.</li>
+      <li><strong>Augmentation:</strong> random zoom up to 26 px/mm, flips and rotations, blur, JPEG compression, noise, colour and contrast changes.</li>
+    </ul>
+  </div>
+  <!--FIG_PIPE-->
+</section>
+
+<section>
+  <p class="sec">§ 4</p>
+  <h2>Borrowed soils</h2>
+  <div class="prose">
+    <p>Twenty-four soils cannot teach a network how grains look, and none of them is sharp enough to show sand. The rules allow public external data, so we added two open datasets that come with lab curves and a known scale. Neither contains the test soils.</p>
+  </div>
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Source</th><th>What it holds</th><th>What it gave us</th><th>Licence</th></tr></thead>
+    <tbody>
+      <tr><td>Competition training set<small>24 soils, 127 photos</small></td><td>Tray photos at 4.6 px/mm with 11-point curves</td><td>The hosts' cameras, trays and lighting</td><td>competition</td></tr>
+      <tr><td>Hosts' Zenodo record<small>10.5281/zenodo.14725633</small></td><td>Full sieve curves of the same 24 soils</td><td>Labels between the 11 points, needed once curves slide along the axis</td><td>CC BY 4.0</td></tr>
+      <tr><td>Photogranulometry v1.0, ÉTS Montréal<small>10.20383/103.01316</small></td><td>311 soils in trays, 45-megapixel photos at 25.4 px/mm, lab sieve curves</td><td>The main training set: sharp photos of sands, gravels and mixtures. We used 3 photos per soil and moisture state.</td><td>CC BY 4.0</td></tr>
+      <tr><td>SandSnap, US Army Corps of Engineers<small>Zenodo 7063226</small></td><td>1,870 close-ups of 116 beach sands with scale and sieved percentiles</td><td>Clean, loose sand at high zoom</td><td>CC BY 4.0</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <!--FIG_ABL-->
+  <div class="prose">
+    <p>The borrowed soils took the public sand from {{cv1}} to {{cv2}}. More photos per soil, a second and a third run and a larger backbone brought it to {{bag3}}. The last step, to {{final}}, changes only how the outputs are read.</p>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 5</p>
+  <h2>Merging the zoom levels</h2>
+  <div class="prose">
+    <p>Each test photo is tiled at up to nine zoom levels, from full size down to the widest view that still fills a crop. We merge the levels in one of two ways.</p>
+    <ul>
+      <li><strong>Zoom average.</strong> For each grain size, average the levels in which that size is 4 to 40 pixels across. This asks: who can see this size clearly?</li>
+      <li><strong>Telescoping.</strong> Wide views decide how much of the soil is coarser than a hand-off size. Closer views only fill in the shape of the curve below it. This asks: who is entitled to an opinion on the big stones?</li>
+    </ul>
+    <p>The difference matters for stony soils. A close-up that lands on the face of a stone sees fine speckle. It cannot know it is looking at a stone. The wide view can.</p>
+  </div>
+  <!--FIG_STONE-->
+  <div class="prose">
+    <p>For sands the two methods agree, and the zoom average did slightly better on held-out sands. For the crushed stone they give different curves: {{lidl_zoom2}} % finer than 2 mm by zoom average, {{lidl_tele2}} % by telescoping. Our held-out data could not settle which to trust for this one sample. Kaggle scores the better of two selected files, so we used the second file for exactly this question.</p>
+  </div>
+  <!--FIG_PRIV-->
+  <div class="prose">
+    <h3>Three small rules, applied to both files</h3>
+    <ul>
+      <li><strong>Size shift.</strong> Curves are read as if grains looked about 5 % larger in a photo than the sieve they pass. The public sand wanted a larger shift and held-out beach sands wanted none; this is the middle.</li>
+      <li><strong>Tail snap.</strong> If at least 97 % passes 6.3 mm, the curve is set to 100 % from 20 mm upward. The leftover percent came from wide views that cannot resolve sand and guess a coarse tail.</li>
+      <li><strong>Zero fines.</strong> The three points below 0.063 mm are set to 0 on test soils. This rule comes from public leaderboard feedback and is explained under Disclosures.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 6</p>
+  <h2>Checking it before the deadline</h2>
+  <div class="prose">
+    <p>With seven hidden soils and no test labels, the question was what to trust. We used three checks, in this order.</p>
+    <ol>
+      <li><strong>Held-out borrowed soils.</strong> Training runs in six folds. Each of the {{n_oof}} borrowed soils is predicted by a model that never trained on it. All settings were chosen here.</li>
+      <li><strong>The public sand.</strong> One soil, but from the same lab, camera and site as two of the private sands.</li>
+      <li><strong>The public leaderboard</strong>, which two coarse soils dominate. We did not tune for it.</li>
+    </ol>
+  </div>
+  <!--FIG_OOF-->
+  <div class="prose">
+    <p>Sands are read well: {{beach}} for beach sands and {{sand}} for Montreal sands. Soils with a wide mix of sizes are not. The worst cases are soils that are mostly gravel by weight but look sandy, because fines coat the stones and a photo only sees the surface.</p>
+  </div>
+  <!--FIG_TRIO-->
+  <div class="prose">
+    <p>Two of the three public soils are plain failures. Audorfring is a glacial till: clods of fine soil that the model reads as gravel. Münster is cobble gravel, coarser than anything in the training data, and the model reads it far too fine. Neither counts for the final ranking, but they mark where the method stops.</p>
+    <p>Held-out sands at about 10 and the public sand at {{bs}} led us to expect a private score between 6 and 10. It came out at 9.56.</p>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 7</p>
+  <h2>Final scores</h2>
+  <!--FIG_FINAL-->
+  <div class="prose">
+    <ul>
+      <li><strong>Telescoping was the right call for the stone.</strong> The two final files share their sand rows, so the whole gap between them, 0.82, comes from the crushed stone. On that one soil telescoping was closer by {{gain}} points.</li>
+      <li><strong>The second round paid off.</strong> A third run and the read-out rules moved the zoom-average file from 11.35 to 10.38.</li>
+      <li><strong>For scale.</strong> The hosts' published GRAI3 model, queried through its public demo and converted to the 11 points, scores 12.03 on the same seven soils. The winning team scored 5.36.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 8</p>
+  <h2>What did not help, and where it stops</h2>
+  <div class="prose">
+    <ul>
+      <li><strong>Earlier photo-only attempts.</strong> Hand-made texture features, frozen DINOv2 embeddings and curves estimated by vision language models all scored 37 to 41 in leave-one-out on the training soils.</li>
+      <li><strong>A calibration model on top.</strong> A second model trained to correct the merged curves improved held-out Montreal and beach sands by 1 to 2 points and made the public sand worse by 1 to 2.5. It was fixing a habit of the Montreal photos. We left it out.</li>
+      <li><strong>Re-tuning the merge.</strong> Changing which zoom levels to trust moved held-out scores by 0.2 at most.</li>
+      <li><strong>Silts and clays.</strong> The competition's own fine soils score 60 to 130 in cross-validation. A photo cannot tell silt from clay. The test set has no such soil, so this did not cost us, but the model is no general soil classifier.</li>
+      <li><strong>Unfinished.</strong> Three more runs, trained on 2.4 times as many Montreal photos, finished but were never evaluated or submitted.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 9</p>
+  <h2>Disclosures</h2>
+  <div class="prose">
+    <ul>
+      <li><strong>The final files are image-only.</strong> They contain no output of the hosts' GRAI3 model or demo, no curve digitised from a paper, and no value obtained by probing the leaderboard.</li>
+      <li><strong>We knew the three public curves.</strong> Early in the competition we worked out which three soils the public leaderboard scores, and their curves, from the scores of probe submissions. We reported this in the <a href="https://www.kaggle.com/competitions/soil-grain-size-from-photos/discussion/743097">competition forum</a>, and the hosts confirmed that only the seven private soils count. In this work the three curves served one purpose: scoring a candidate file locally, which returns the same number the public leaderboard would. They were never training labels.</li>
+      <li><strong>One rule came from that feedback.</strong> All three public soils have exactly 0 % below 0.063 mm, because that lab sieves only. We therefore set those three points to 0 on every test soil. It matters for the crushed stone only.</li>
+      <li><strong>External data</strong> is limited to the public, openly licensed datasets in the table above.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <p class="sec">§ 10</p>
+  <h2>Reproduce it</h2>
+  <div class="prose">
+    <p>Everything is in <code>code/honest/</code>. One 10 GB GPU is enough; a six-fold run takes 1 to 2 hours on an RTX 3080.</p>
+  </div>
+<pre>
+# stage the competition photos and the full training curves
+python prep_local.py STAGE_DIR
+
+# external data
+bash   fetch_ext.sh get 7063226 sandsnap                      # SandSnap
+python pg_fetch.py  --root EXT/pg --per_state 3 --workers 6    # Photogranulometry subset
+python prep_ext.py  --ext EXT                                  # one manifest, one curve file
+
+# three runs of six folds; every fold model also predicts all test photos
+# (cv2 was trained when only 1 Photogranulometry photo per soil and state had been downloaded)
+python train.py --data STAGE_DIR --out RUNS --ext EXT --tag cv2 --steps 3000
+python train.py --data STAGE_DIR --out RUNS --ext EXT --tag cv3 --steps 4000 \
+                --src_w comp:0.3,pg:0.5,sandsnap:0.2
+python train.py --data STAGE_DIR --out RUNS --ext EXT --tag cv4 --steps 4000 \
+                --src_w comp:0.3,pg:0.5,sandsnap:0.2 --arch convnext_small.in12k_ft_in1k --seed 1
+
+# merge zoom levels and folds, write the two submitted files
+python fuse.py RUNS/cv2 RUNS/cv3 RUNS/cv4 --write "F1 zoom;F2 auto"
+</pre>
+  <div class="prose">
+    <p>There is no separate final fit. Each fold model predicts the test photos, so a submission is the average of 18 models that each held out a different sixth of the soils.</p>
+    <p>Thanks to the hosts for an unusual problem, and to the teams behind Photogranulometry and SandSnap for publishing their photos with lab curves and a scale.</p>
+  </div>
+</section>
+
+<footer><span>Scores are the log-weighted earth mover's distance used by the competition; lower is better.</span><span>Figures are drawn from the saved fold predictions by build_writeup.py.</span></footer>
+</main>
+</body>
